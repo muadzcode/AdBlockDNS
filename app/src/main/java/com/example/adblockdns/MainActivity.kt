@@ -3,29 +3,32 @@ package com.example.adblockdns
 import android.content.Intent
 import android.net.VpnService
 import android.os.Bundle
-import android.widget.Button
-import androidx.appcompat.app.AppCompatActivity
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
 
-class MainActivity : AppCompatActivity() {
+class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_main)
-
-        val startBtn: Button = findViewById(R.id.startVpn)
-        startBtn.setOnClickListener {
-            val intent = VpnService.prepare(this)
-            if (intent != null) {
-                startActivityForResult(intent, 0)
-            } else {
-                onActivityResult(0, RESULT_OK, null)
+        setContent {
+            MaterialTheme {
+                StartVpnButton()
             }
         }
     }
 
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        if (resultCode == RESULT_OK) {
-            startService(Intent(this, AdBlockVpnService::class.java))
+    @Composable
+    fun StartVpnButton() {
+        Button(onClick = {
+            val intent = VpnService.prepare(this)
+            if (intent != null) {
+                startActivityForResult(intent, 0)
+            } else {
+                startService(Intent(this, AdBlockVpnService::class.java))
+            }
+        }) {
+            Text("Start AdBlock VPN")
         }
-        super.onActivityResult(requestCode, resultCode, data)
     }
 }

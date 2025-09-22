@@ -1,9 +1,13 @@
 package com.example.adblockdns
 
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.Intent
 import android.net.VpnService
+import android.os.Build
 import android.os.ParcelFileDescriptor
-import android.util.Log
+import androidx.core.app.NotificationCompat
 import kotlinx.coroutines.*
 import org.minidns.dnsmessage.DnsMessage
 import org.minidns.dnsmessage.Question
@@ -29,14 +33,20 @@ class AdBlockVpnService : VpnService() {
     )
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Start as a foreground service
+        startForeground(1, buildNotification())
+
         val builder = Builder()
         builder.setSession("AdBlockDNS")
-            .addAddress("10.0.0.2", 32)  // dummy VPN IP
-            .addDnsServer("1.1.1.1")     // fallback DNS
+            .addAddress("10.0.0.2", 32)
+            .addDnsServer("1.1.1.1")
 
         vpnInterface = builder.establish()
 
         scope.launch {
+            val input = FileInputStream(vpnInterface!!.fileDescriptor)
+            val output = FileOutputStream(vpnInterface!!.fileDescriptor)
+
             val socket = DatagramSocket()
             val buffer = ByteArray(4096)
 
@@ -45,13 +55,11 @@ class AdBlockVpnService : VpnService() {
                     val packet = DatagramPacket(buffer, buffer.size)
                     socket.receive(packet)
 
-                    val dnsQuery = DnsMessage(packet.data, 0, packet.length)
+                    val dnsQuery = DnsMessage(packet.data)
                     val question: Question = dnsQuery.questions[0]
                     val domain = question.name.toString(true)
 
                     if (blocklist.contains(domain)) {
-                        Log.d("AdBlockDNS", "❌ Blocked: $domain -> 0.0.0.0")
-
                         val response = dnsQuery.asBuilder()
                             .setQrFlag(true)
                             .addAnswer(A(question.name, 0, InetAddress.getByName("0.0.0.0")))
@@ -64,7 +72,6 @@ class AdBlockVpnService : VpnService() {
                         )
                         socket.send(respPacket)
                     } else {
-                        Log.d("AdBlockDNS", "✅ Allowed: $domain")
                         val result = ResolverApi.INSTANCE.resolve(domain, A::class.java)
                         result?.firstResult?.let { inet ->
                             val response = dnsQuery.asBuilder()
@@ -81,17 +88,30 @@ class AdBlockVpnService : VpnService() {
                         }
                     }
                 } catch (e: Exception) {
-                    Log.e("AdBlockDNS", "Error in VPN loop", e)
+                    e.printStackTrace()
                 }
             }
         }
-
         return START_STICKY
     }
 
-    override fun onDestroy() {
-        scope.cancel()
-        vpnInterface?.close()
-        super.onDestroy()
+    private fun buildNotification(): Notification {
+        val channelId = "AdBlockDNS_Channel"
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                channelId,
+                "AdBlockDNS",
+                NotificationManager.IMPORTANCE_LOW
+            )
+            val manager = getSystemService(NotificationManager::class.java)
+            manager.createNotificationChannel(channel)
+        }
+
+        return NotificationCompat.Builder(this, channelId)
+            .setContentTitle("AdBlockDNS")
+            .setContentText("Blocking ads with VPN")
+            .setSmallIcon(android.R.drawable.stat_sys_warning)
+            .build()
     }
 }
